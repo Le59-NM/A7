@@ -1774,7 +1774,6 @@ function frame(){
     return;
   }
   const cfg=DIFF[diff];const carCfg=carDef(sel);
-  if(state==='play'&&diff!=='ghost'){const _lvl=activeCampaignLevel();if(_lvl===1&&score/200>=CAMPAIGN_GOAL){triggerFinish(1);return;}if(_lvl===2&&score/200>=L2_GOAL){triggerFinish(2);return;}}
   speed=(state==='play')?Math.min(carCfg.maxKmh/18,cfg.base+score*cfg.ramp*(carCfg.rampMul||1)):4.2;
   scroll+=speed; fc++;
   if(state==='play'){
@@ -1832,6 +1831,7 @@ function frame(){
     if(flash>0.02)flash*=0.88;else flash=0;
     AU.update(eff,tunnelAmt);
     score+=eff*0.18;
+    if(diff!=='ghost'){const _lvl=activeCampaignLevel();if(_lvl===1&&score/200>=CAMPAIGN_GOAL){triggerFinish(1);return;}if(_lvl===2&&score/200>=L2_GOAL){triggerFinish(2);return;}}
     // Nacht-Zyklus (alle ~200 km: 50 km Tag → 30 km Dämmerung → 70 km Nacht → 50 km Morgen)
     const _km200=(score/200)%200;
     const _nTarget=_km200<50?0:_km200<80?(_km200-50)/30:_km200<150?1:Math.max(0,1-(_km200-150)/50);
@@ -1999,7 +1999,7 @@ function offerRevive(){
   },80);
 }
 function startGame(){AU.resume();AU.click();resetRun();state='play';paused=false;document.getElementById('runStats').classList.remove('on');AU.engineStart(carDef(sel).ep);document.getElementById('menu').classList.add('hidden');document.getElementById('over').classList.add('hidden');document.getElementById('pause').classList.add('hidden');document.getElementById('hud').classList.add('on');document.getElementById('place').classList.add('on');document.getElementById('speedoBox').classList.add('on');document.getElementById('pauseBtn').classList.add('on');document.getElementById('ghostHud').classList.toggle('on',diff==='ghost');document.getElementById('brakeBtn').classList.add('on');document.getElementById('selfDestructBtn').classList.toggle('on',diff==='ghost');}
-function toMenu(){paused=false;AU.engineStop();AU.click();state='menu';enemies=[];signs=[];pickups=[];particles=[];floats=[];tunnelAmt=0;player=newPlayer();player.x=player.targetX=lanes[1];player.y=H-carH()*1.7;goToPage(0,false);refreshMenuStats();document.getElementById('speedoBox').classList.remove('on');document.getElementById('over').classList.add('hidden');document.getElementById('pause').classList.add('hidden');document.getElementById('pauseBtn').classList.remove('on');document.getElementById('ghostHud').classList.remove('on');document.getElementById('brakeBtn').classList.remove('on');document.getElementById('selfDestructBtn').classList.remove('on');braking=false;brakeDepth=0;brakeFactor=1;document.getElementById('menu').classList.remove('hidden');}
+function toMenu(){paused=false;AU.engineStop();AU.click();state='menu';enemies=[];signs=[];pickups=[];particles=[];floats=[];tunnelAmt=0;player=newPlayer();player.x=player.targetX=lanes[1];player.y=H-carH()*1.7;goToPage(1,false);refreshMenuStats();document.getElementById('speedoBox').classList.remove('on');document.getElementById('over').classList.add('hidden');document.getElementById('pause').classList.add('hidden');document.getElementById('pauseBtn').classList.remove('on');document.getElementById('ghostHud').classList.remove('on');document.getElementById('brakeBtn').classList.remove('on');document.getElementById('selfDestructBtn').classList.remove('on');braking=false;brakeDepth=0;brakeFactor=1;document.getElementById('menu').classList.remove('hidden');}
 function openShop(){AU.resume();AU.click();renderShop();document.getElementById('menu').classList.add('hidden');document.getElementById('over').classList.add('hidden');document.getElementById('shop').classList.remove('hidden');}
 function closeShop(){AU.click();document.getElementById('shop').classList.add('hidden');refreshMenuStats();document.getElementById('menu').classList.remove('hidden');}
 function renderShop(){
