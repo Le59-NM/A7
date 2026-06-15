@@ -288,11 +288,11 @@
             <button data-d="ghost">Ghost</button>
           </div>
           <div id="campWrap">
-            <div class="camp-labels"><span>Level 1 · A7 komplett · Bester Run</span><span id="campKmLbl">0 / 850 km</span></div>
+            <div class="camp-labels"><span id="campLevelLbl">Level 1 · A7 Süd · Bester Run</span><span id="campKmLbl">0 / 850 km</span></div>
             <div id="campTrack">
               <div id="campFill" style="width:0%"></div>
             </div>
-            <div class="camp-ends"><span>Hamburg</span><span>Füssen</span></div>
+            <div class="camp-ends"><span id="campStart">Hamburg-Schnelsen</span><span id="campEnd">Grenztunnel Füssen</span></div>
           </div>
           <button class="play" id="play">Losfahren</button>
           <div class="hint">← Ziele · Garage → · Upgrades →→</div>
@@ -329,7 +329,7 @@
     <div class="veil"></div>
     <div class="inner">
       <div class="goal-title">ZIEL!</div>
-      <div class="goal-route">Hamburg → Grenztunnel Füssen · Level 1</div>
+      <div class="goal-route" id="goalRoute">Hamburg-Schnelsen → Grenztunnel Füssen · Level 1</div>
       <div class="goal-dist" id="goalTotalKm"></div>
       <div class="goal-stats" id="goalStats"></div>
       <button class="play" id="goalMenuBtn" style="margin-top:8px;">Zum Menü</button>
@@ -849,7 +849,7 @@ const Store={
     const c=await get('a7:coins'),o=await get('a7:owned'),s=await get('a7:sel');
     const b=await get('a7:bests'),t=await get('a7:tuning'),cc=await get('a7:colors');
     const dc=await get('a7:daily'),ach=await get('a7:ach'),tkm=await get('a7:totalkm');
-    const camp=await get('a7:campaign');if(camp!=null){try{const d=JSON.parse(camp);campaignKm=d.km||0;levelsDone=d.done||{};}catch(e){}}
+    const camp=await get('a7:campaign');if(camp!=null){try{const d=JSON.parse(camp);campaignKm=d.km||0;campaign2Km=d.km2||0;levelsDone=d.done||{};}catch(e){}}
     if(c!=null)coins=+c||0;
     if(o!=null){try{owned=JSON.parse(o);}catch(e){}}
     if(s!=null)sel=s;
@@ -873,7 +873,7 @@ const Store={
       ['a7:ach',JSON.stringify([...achievements])],['a7:totalkm',String(Math.round(totalKm))],
       ['a7:coinmul',String(coinMultiplier)],
       ['a7:season',JSON.stringify(seasonPass)],
-      ['a7:campaign',JSON.stringify({km:campaignKm,done:levelsDone})]];
+      ['a7:campaign',JSON.stringify({km:campaignKm,km2:campaign2Km,done:levelsDone})]];
     for(const [k,v] of vals){this._wsPut(k,v);this._lsPut(k,v);}
   }
 };
@@ -888,11 +888,21 @@ function refreshMenuStats(){
   // Campaign bar
   const cf=document.getElementById('campFill'),ck=document.getElementById('campKmLbl');
   const ct=document.getElementById('campTrack');
+  const _clvl=activeCampaignLevel();
+  const _cgoal=_clvl===2?L2_GOAL:CAMPAIGN_GOAL;
+  const _cbest=_clvl===2?campaign2Km:campaignKm;
+  const _cwps=_clvl===2?L2_WAYPOINTS:CAMPAIGN_WAYPOINTS;
+  const _clbl=document.getElementById('campLevelLbl');
+  if(_clbl)_clbl.textContent=_clvl?'Level '+_clvl+' · A7 '+((_clvl===1)?'Süd · Bester Run':'Nord · Bester Run'):'Alle Level abgeschlossen ✓';
+  const _cs=document.getElementById('campStart'),_ce=document.getElementById('campEnd');
+  if(_cs)_cs.textContent=_clvl===2?'Hamburg-Schnelsen':'Hamburg-Schnelsen';
+  if(_ce)_ce.textContent=_clvl===2?'Grenzübergang Ellund':'Grenztunnel Füssen';
   if(cf&&ck){
-    if(levelsDone[1]){cf.style.width='100%';ck.textContent='✓ Abgeschlossen';ck.style.color='#4ade80';}
-    else{cf.style.width=Math.min(100,campaignKm/CAMPAIGN_GOAL*100)+'%';ck.textContent=Math.round(campaignKm).toLocaleString('de-DE')+' / '+CAMPAIGN_GOAL.toLocaleString('de-DE')+' km';ck.style.color='';}
+    if(!_clvl){cf.style.width='100%';ck.textContent='✓ Alle abgeschlossen';ck.style.color='#4ade80';}
+    else if(levelsDone[_clvl]){cf.style.width='100%';ck.textContent='✓ Level '+_clvl+' abgeschlossen';ck.style.color='#4ade80';}
+    else{cf.style.width=Math.min(100,_cbest/_cgoal*100)+'%';ck.textContent=Math.round(_cbest).toLocaleString('de-DE')+' / '+_cgoal+' km';ck.style.color='';}
     if(ct){ct.querySelectorAll('.camp-dot').forEach(d=>d.remove());
-      CAMPAIGN_WAYPOINTS.forEach(wp=>{const dot=document.createElement('div');dot.className='camp-dot'+(campaignKm>=wp.km?' reached':'');dot.style.left=(wp.km/CAMPAIGN_GOAL*100)+'%';const lbl=document.createElement('div');lbl.className='camp-dot-lbl';lbl.textContent=wp.name;dot.appendChild(lbl);ct.appendChild(dot);});
+      _cwps.forEach(wp=>{const dot=document.createElement('div');dot.className='camp-dot'+(_cbest>=wp.km?' reached':'');dot.style.left=(wp.km/_cgoal*100)+'%';const lbl=document.createElement('div');lbl.className='camp-dot-lbl';lbl.textContent=wp.name;dot.appendChild(lbl);ct.appendChild(dot);});
     }
   }
   const pb=document.getElementById('prstBadge');
@@ -1116,11 +1126,16 @@ let polizei=null,polizeiNextAt=0,polizeiWarning=0;
 let maxKmh=0,runStartTime=0,nitroUntil=0;
 let reviveUsed=false,reviving=false,reviveInt=null;
 let coinMultiplier=1;
-let campaignKm=0, levelsDone={};
+let campaignKm=0, campaign2Km=0, levelsDone={};
 const CAMPAIGN_GOAL=850;
 const CAMPAIGN_WAYPOINTS=[
   {name:'Hannover',km:158},{name:'Kassel',km:275},{name:'Würzburg',km:460},{name:'Augsburg',km:680}
 ];
+const L2_GOAL=142;
+const L2_WAYPOINTS=[
+  {name:'Neumünster',km:43},{name:'Rendsburg',km:78},{name:'Schleswig',km:107},{name:'Flensburg',km:133}
+];
+function activeCampaignLevel(){return !levelsDone[1]?1:!levelsDone[2]?2:null;}
 const COINMUL_TIERS=[{mul:1.25,cost:10000,label:'×1,25'},{mul:1.50,cost:30000,label:'×1,50'},{mul:2.00,cost:75000,label:'×2,00'}];
 function resetRun(){score=0;speed=DIFF[diff].base;scroll=0;spawnTimer=0;enemies=[];signs=[];segIndex=0;segStart=0;tunnelAmt=0;braking=false;brakeDepth=0;brakeFactor=1;
   pickups=[];particles=[];floats=[];pickupTimer=160;freeUntil=0;flash=0;skidMarks=[];nightAmt=0;milestoneReached=new Set();nearMissCount=0;nightPeaked=false;runAch=[];nitroUntil=0;reviveUsed=false;reviving=false;
@@ -1759,7 +1774,7 @@ function frame(){
     return;
   }
   const cfg=DIFF[diff];const carCfg=carDef(sel);
-  if(state==='play'&&!levelsDone[1]&&diff!=='ghost'&&campaignKm+score/200>=CAMPAIGN_GOAL){triggerFinish();return;}
+  if(state==='play'&&diff!=='ghost'){const _lvl=activeCampaignLevel();if(_lvl===1&&score/200>=CAMPAIGN_GOAL){triggerFinish(1);return;}if(_lvl===2&&score/200>=L2_GOAL){triggerFinish(2);return;}}
   speed=(state==='play')?Math.min(carCfg.maxKmh/18,cfg.base+score*cfg.ramp*(carCfg.rampMul||1)):4.2;
   scroll+=speed; fc++;
   if(state==='play'){
@@ -1905,7 +1920,7 @@ function frame(){
   drawFreeBar();
   postFX();
 }
-function triggerFinish(){
+function triggerFinish(lvl){
   if(reviving)return;
   paused=false;state='over';
   const runKm=score/200;
@@ -1916,15 +1931,22 @@ function triggerFinish(){
   document.getElementById('hud').classList.remove('on');document.getElementById('speedoBox').classList.remove('on');document.getElementById('brakeBtn').classList.remove('on');document.getElementById('selfDestructBtn').classList.remove('on');
   const coinMul={chill:1,normal:1.75,brutal:3,ghost:25}[diff]||1;
   const earned=Math.floor(score/2*coinMul*coinMultiplier);coins+=earned;
-  totalKm+=runKm;campaignKm=CAMPAIGN_GOAL;levelsDone[1]=true;bests[diff]=Math.max(bests[diff]||0,score);
+  totalKm+=runKm;
+  if(lvl===1){campaignKm=CAMPAIGN_GOAL;}
+  if(lvl===2){campaign2Km=L2_GOAL;}
+  levelsDone[lvl]=true;
   trackSeason('totalkm_delta',runKm);updateDailyChallengeProgress(runKm,earned);checkRunAchievements(runKm,earned);
   Store.save();
+  const routeLabel=lvl===1?'Hamburg-Schnelsen → Grenztunnel Füssen':'Hamburg-Schnelsen → Grenzübergang Ellund';
+  const distLabel=lvl===1?'850 km geschafft!':'142 km geschafft!';
+  const nextHint=lvl===1?'Level 2 freigeschaltet: A7 Nord →':lvl===2?'Level 3 · coming soon':'';
   const gs=document.getElementById('goalStats');
-  if(gs)gs.innerHTML='<div class="rstat-row"><span class="rstat-l">Letzte Strecke</span><span class="rstat-v">'+kmTxt(score)+'</span></div><div class="rstat-row"><span class="rstat-l">Gesamt gefahren</span><span class="rstat-v">'+Math.round(totalKm).toLocaleString('de-DE')+' km</span></div><div class="rstat-row"><span class="rstat-l">Coins verdient</span><span class="rstat-v">+'+earned.toLocaleString('de-DE')+'</span></div>';
-  const gt=document.getElementById('goalTotalKm');if(gt)gt.textContent='850 km geschafft!';
+  if(gs)gs.innerHTML='<div class="rstat-row"><span class="rstat-l">Strecke</span><span class="rstat-v">'+kmTxt(score)+'</span></div><div class="rstat-row"><span class="rstat-l">Gesamt gefahren</span><span class="rstat-v">'+Math.round(totalKm).toLocaleString('de-DE')+' km</span></div><div class="rstat-row"><span class="rstat-l">Coins verdient</span><span class="rstat-v">+'+earned.toLocaleString('de-DE')+'</span></div>';
+  const gr=document.getElementById('goalRoute');if(gr)gr.textContent=routeLabel+' · Level '+lvl;
+  const gt=document.getElementById('goalTotalKm');if(gt)gt.textContent=distLabel;
+  const gn=document.getElementById('goalNextHint');if(gn)gn.textContent=nextHint;
   document.getElementById('goalScreen').classList.remove('hidden');
   refreshMenuStats();
-  // Konfetti
   for(let i=0;i<50;i++)setTimeout(()=>{particles.push({x:Math.random()*W,y:Math.random()*H*0.5,vx:(Math.random()-0.5)*5,vy:-(1+Math.random()*4),life:60+Math.random()*40,max:100,col:['#ffd23f','#4ade80','#7bdcff','#ff9f1c','#e85d04'][Math.random()*5|0],r:3+Math.random()*5,fire:false});},i*60);
 }
 function crash(){
@@ -1936,7 +1958,7 @@ function crash(){
   const coinMul={chill:1,normal:1.75,brutal:3,ghost:25}[diff]||1;
   const earned=Math.floor(score/2*coinMul*coinMultiplier);coins+=earned;
   const runKm=score/200;
-  totalKm+=runKm;if(runKm>campaignKm)campaignKm=runKm;trackSeason('totalkm_delta',runKm);
+  totalKm+=runKm;const _al=activeCampaignLevel();if(_al===1&&runKm>campaignKm)campaignKm=runKm;if(_al===2&&runKm>campaign2Km)campaign2Km=runKm;trackSeason('totalkm_delta',runKm);
   updateDailyChallengeProgress(runKm,earned);
   checkRunAchievements(runKm,earned);
   Store.save();
