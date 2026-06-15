@@ -288,7 +288,7 @@
             <button data-d="ghost">Ghost</button>
           </div>
           <div id="campWrap">
-            <div class="camp-labels"><span>Level 1 · A7 komplett</span><span id="campKmLbl">0 / 850 km</span></div>
+            <div class="camp-labels"><span>Level 1 · A7 komplett · Bester Run</span><span id="campKmLbl">0 / 850 km</span></div>
             <div id="campTrack">
               <div id="campFill" style="width:0%"></div>
             </div>
@@ -1916,7 +1916,7 @@ function triggerFinish(){
   document.getElementById('hud').classList.remove('on');document.getElementById('speedoBox').classList.remove('on');document.getElementById('brakeBtn').classList.remove('on');document.getElementById('selfDestructBtn').classList.remove('on');
   const coinMul={chill:1,normal:1.75,brutal:3,ghost:25}[diff]||1;
   const earned=Math.floor(score/2*coinMul*coinMultiplier);coins+=earned;
-  totalKm+=runKm;campaignKm=CAMPAIGN_GOAL;levelsDone[1]=true;
+  totalKm+=runKm;campaignKm=CAMPAIGN_GOAL;levelsDone[1]=true;bests[diff]=Math.max(bests[diff]||0,score);
   trackSeason('totalkm_delta',runKm);updateDailyChallengeProgress(runKm,earned);checkRunAchievements(runKm,earned);
   Store.save();
   const gs=document.getElementById('goalStats');
@@ -1936,7 +1936,7 @@ function crash(){
   const coinMul={chill:1,normal:1.75,brutal:3,ghost:25}[diff]||1;
   const earned=Math.floor(score/2*coinMul*coinMultiplier);coins+=earned;
   const runKm=score/200;
-  totalKm+=runKm;if(!levelsDone[1])campaignKm=Math.min(CAMPAIGN_GOAL,campaignKm+runKm);trackSeason('totalkm_delta',runKm);
+  totalKm+=runKm;if(runKm>campaignKm)campaignKm=runKm;trackSeason('totalkm_delta',runKm);
   updateDailyChallengeProgress(runKm,earned);
   checkRunAchievements(runKm,earned);
   Store.save();
