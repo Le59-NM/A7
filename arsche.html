@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0a1628">
+<title>ARSCH-ALARM! 🍑</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; touch-action: none; }
+html { height: -webkit-fill-available; height: 100dvh; }
+body { min-height: -webkit-fill-available; min-height: 100dvh; width: 100%; overflow: hidden; background: #0a1628; display: flex; align-items: center; justify-content: center; }
+canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+'use strict';
+
+const C = document.getElementById('c');
+const G = C.getContext('2d');
+
+let W, H;
+
+function resize() {
+  W = Math.min(window.innerWidth, 480);
+  H = window.innerHeight;
+  C.width = W; C.height = H;
+  if (playerX === 0) playerX = W / 2;
+}
+window.addEventListener('resize', resize);
+
+/* ─── STATE ─── */
+const S = { MENU: 0, PLAY: 1, OVER: 2 };
+let state = S.MENU;
+let score = 0;
+let hi = +localStorage.getItem('arschalarm_hi') || 0;
+let timer = 60;
+let lastTs = 0;
+let spawnCd = 0;
+let spawnRate = 1.4;
+let combo = 0;
+let comboCd = 0;
+let newHi = false;
+
+/* ─── PLAYER ─── */
+let playerX = 0;
+const PW = 72, PH = 78;
+
+/* ─── OBJECTS / PARTICLES / MISSES ─── */
+let objs = [], ptcls = [], misses = [], catchFlashes = [];
+
+const TYPES = {
+  butt:  { pts: 1,  col: '#ffaa7f', baseSp: 155 },
+  gold:  { pts: 5,  col: '#ffd700', baseSp: 195 },
+  fart:  { pts: -1, col: '#aaffaa', baseSp: 125 },
+  poop:  { pts: -2, col: '#cc7744', baseSp: 170 },
+};
+
+/* ─── INIT ─── */
+function init() {
+  objs = []; ptcls = []; misses = []; catchFlashes = [];
+  score = 0; timer = 60;
+  spawnCd = 0; spawnRate = 1.4;
+  combo = 0; comboCd = 0;
+  newHi = false;
+  playerX = W / 2;
+  state = S.PLAY;
+  lastTs = performance.now();
+}
+
+/* ─── SPAWN ─── */
+function spawn() {
+  const r = Math.random();
+  const type = r < 0.54 ? 'butt' : r < 0.71 ? 'fart' : r < 0.87 ? 'poop' : 'gold';
+  const size = type === 'gold' ? 52 : 44;
+  const t = TYPES[type];
+  objs.push({
+    type, size,
+    x: 34 + Math.random() * (W - 68),
+    y: -size,
+    vy: t.baseSp + Math.random() * 80 + (60 - timer) * 2.2,
+    rot: (Math.random() - .5) * .9,
+    rotv: (Math.random() - .5) * 2.8,
+    wob: Math.random() * Math.PI * 2,
+    wobv: 1.2 + Math.random() * 2,
+  });
+}
+
+/* ─── PARTICLES ─── */
+function burst(x, y, col, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const v = 90 + Math.random() * 230;
+    ptcls.push({ x, y, vx: Math.cos(a)*v, vy: Math.sin(a)*v - 100, life: 1, col, sz: 4 + Math.random() * 9 });
+  }
+}
+
+/* ─── UPDATE ─── */
+function update(dt) {
+  if (state !== S.PLAY) return;
+  timer -= dt;
+  if (timer <= 0) { timer = 0; endGame(); return; }
+
+  spawnRate = Math.max(0.34, 1.4 - (60 - timer) * 0.019);
+  spawnCd -= dt;
+  if (spawnCd <= 0) { spawn(); spawnCd = spawnRate; }
+
+  const gY = H - 72;
+  const catchY = gY - PH * 0.72;
+
+  for (let i = objs.length - 1; i >= 0; i--) {
+    const o = objs[i];
+    o.y += o.vy * dt;
+    o.rot += o.rotv * dt;
+    o.wob += o.wobv * dt;
+    o.x += Math.sin(o.wob) * 0.45;
+
+    if (o.y + o.size * 0.5 >= catchY && o.y < catchY + 55 && Math.abs(o.x - playerX) < PW * 0.64) {
+      const t = TYPES[o.type];
+      if (t.pts > 0) {
+        combo++; comboCd = 2.0;
+        const pts = t.pts * (combo >= 3 ? 2 : 1);
+        score += pts;
+        burst(o.x, o.y, t.col, 14);
+        catchFlashes.push({ x: o.x, y: o.y, text: (combo >= 3 ? '×2 ' : '') + '+' + pts, col: t.col, life: 1 });
+      } else {
+        combo = 0;
+        score = Math.max(0, score + t.pts);
+        burst(o.x, o.y, '#ff5555', 8);
+        catchFlashes.push({ x: o.x, y: o.y, text: t.pts + '', col: '#ff5555', life: 1 });
+      }
+      objs.splice(i, 1);
+      continue;
+    }
+    if (o.y > H + 70) {
+      if (o.type === 'butt' || o.type === 'gold') {
+        combo = 0;
+        misses.push({ x: o.x, y: gY - 10, life: 1 });
+      }
+      objs.splice(i, 1);
+    }
+  }
+
+  if (comboCd > 0) { comboCd -= dt; if (comboCd <= 0) combo = 0; }
+
+  for (let i = ptcls.length - 1; i >= 0; i--) {
+    const p = ptcls[i];
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    p.vy += 380 * dt;
+    p.life -= dt * 2;
+    if (p.life <= 0) ptcls.splice(i, 1);
+  }
+  for (let i = catchFlashes.length - 1; i >= 0; i--) {
+    const f = catchFlashes[i];
+    f.y -= 60 * dt;
+    f.life -= dt * 1.6;
+    if (f.life <= 0) catchFlashes.splice(i, 1);
+  }
+  for (let i = misses.length - 1; i >= 0; i--) {
+    misses[i].y -= 55 * dt;
+    misses[i].life -= dt * 2;
+    if (misses[i].life <= 0) misses.splice(i, 1);
+  }
+}
+
+function endGame() {
+  if (score > hi) { hi = score; localStorage.setItem('arschalarm_hi', hi); newHi = true; }
+  state = S.OVER;
+}
+
+/* ─── DRAW HELPERS ─── */
+function rr(x, y, w, h, r) {
+  G.beginPath();
+  G.moveTo(x + r, y);
+  G.arcTo(x + w, y, x + w, y + h, r);
+  G.arcTo(x + w, y + h, x, y + h, r);
+  G.arcTo(x, y + h, x, y, r);
+  G.arcTo(x, y, x + w, y, r);
+  G.closePath();
+}
+
+function drawButt(x, y, size, rot, gold, wob) {
+  G.save();
+  G.translate(x, y);
+  G.rotate(rot);
+  const r = size * 0.5;
+  const hi1 = gold ? '#fff8c0' : '#ffd9b8';
+  const lo  = gold ? '#e89000' : '#e07040';
+
+  // Shadow
+  G.fillStyle = 'rgba(0,0,0,0.18)';
+  G.beginPath(); G.ellipse(0, r * 0.65, r * 1.1, r * 0.22, 0, 0, Math.PI * 2); G.fill();
+
+  // Left cheek
+  const g1 = G.createRadialGradient(-r*.28, -r*.3, 0, -r*.28, -r*.1, r*.85);
+  g1.addColorStop(0, hi1); g1.addColorStop(1, lo);
+  G.fillStyle = g1;
+  G.beginPath(); G.arc(-r * 0.3, 0, r * 0.76, 0, Math.PI * 2); G.fill();
+
+  // Right cheek
+  const g2 = G.createRadialGradient(r*.28, -r*.3, 0, r*.28, -r*.1, r*.85);
+  g2.addColorStop(0, hi1); g2.addColorStop(1, lo);
+  G.fillStyle = g2;
+  G.beginPath(); G.arc(r * 0.3, 0, r * 0.76, 0, Math.PI * 2); G.fill();
+
+  // Outlines
+  G.strokeStyle = 'rgba(0,0,0,0.13)'; G.lineWidth = 1.2;
+  G.beginPath(); G.arc(-r*.3, 0, r*.76, 0, Math.PI*2); G.stroke();
+  G.beginPath(); G.arc(r*.3, 0, r*.76, 0, Math.PI*2); G.stroke();
+
+  // Crack
+  G.strokeStyle = gold ? 'rgba(140,70,0,0.45)' : 'rgba(150,55,15,0.4)';
+  G.lineWidth = size * 0.048; G.lineCap = 'round';
+  G.beginPath();
+  G.moveTo(0, -r * 0.6);
+  G.quadraticCurveTo(r * 0.14, r * 0.08, 0, r * 0.62);
+  G.stroke();
+
+  // Gold sparkles
+  if (gold) {
+    G.fillStyle = 'rgba(255,255,200,0.92)';
+    for (let i = 0; i < 4; i++) {
+      const a = wob + i * Math.PI / 2;
+      const sx = Math.cos(a) * r * 0.9, sy = Math.sin(a) * r * 0.65;
+      const sr = 2.2 + Math.sin(wob * 3 + i) * 1.4;
+      G.beginPath(); G.arc(sx, sy, sr, 0, Math.PI * 2); G.fill();
+    }
+  }
+  G.restore();
+}
+
+function drawFart(x, y, size) {
+  G.save(); G.translate(x, y);
+  G.globalAlpha = 0.84;
+  G.fillStyle = '#b8f0a0';
+  const blobs = [[-size*.26,size*.08,size*.27],[size*.26,size*.08,size*.27],[0,-size*.16,size*.23],[-size*.44,size*.2,size*.18],[size*.44,size*.2,size*.18]];
+  for (const [bx,by,br] of blobs) { G.beginPath(); G.arc(bx,by,br,0,Math.PI*2); G.fill(); }
+  G.globalAlpha = 1;
+  // wavy lines
+  G.strokeStyle = '#4a9020'; G.lineWidth = 2; G.lineCap = 'round';
+  for (let i = 0; i < 3; i++) {
+    const lx = -size*.14 + i * size*.14;
+    G.beginPath(); G.moveTo(lx, size*.38); G.lineTo(lx, size*.62); G.stroke();
+  }
+  // Face
+  G.fillStyle = '#2a6010'; G.font = `bold ${size*.32}px system-ui`;
+  G.textAlign = 'center'; G.textBaseline = 'middle';
+  G.fillText('~', 0, size * 0.05);
+  G.restore();
+}
+
+function drawPoop(x, y, size, rot) {
+  G.save(); G.translate(x, y); G.rotate(rot * 0.25);
+  const layers = [[0,size*.3,size*.36],[0,size*.03,size*.28],[0,-size*.22,size*.2],[0,-size*.4,size*.13]];
+  for (const [lx,ly,lr] of layers) {
+    const pg = G.createRadialGradient(lx-lr*.22,ly-lr*.22,0,lx,ly,lr);
+    pg.addColorStop(0,'#8a4a22'); pg.addColorStop(1,'#4a2208');
+    G.fillStyle = pg;
+    G.beginPath(); G.arc(lx,ly,lr,0,Math.PI*2); G.fill();
+  }
+  // Eyes
+  const ey = -size*.17;
+  G.fillStyle = '#fff';
+  G.beginPath(); G.arc(-size*.09,ey,size*.068,0,Math.PI*2); G.fill();
+  G.beginPath(); G.arc(size*.09,ey,size*.068,0,Math.PI*2); G.fill();
+  G.fillStyle = '#111';
+  G.beginPath(); G.arc(-size*.08,ey,size*.035,0,Math.PI*2); G.fill();
+  G.beginPath(); G.arc(size*.1,ey,size*.035,0,Math.PI*2); G.fill();
+  G.strokeStyle = '#111'; G.lineWidth = 1.8;
+  G.beginPath(); G.arc(0,-size*.11,size*.09,0.3,Math.PI-0.3); G.stroke();
+  // Shine
+  G.fillStyle = 'rgba(255,255,255,0.2)';
+  G.beginPath(); G.arc(-size*.06,-size*.37,size*.07,0,Math.PI*2); G.fill();
+  G.restore();
+}
+
+function drawToilet(x, y) {
+  // Tank
+  const tW = PW * 0.58, tH = PH * 0.4;
+  const tX = x - tW / 2;
+  G.fillStyle = '#d6d6d6';
+  rr(tX, y, tW, tH, 7); G.fill();
+  G.fillStyle = '#bebebe';
+  rr(tX+3, y+3, tW-6, tH-6, 5); G.fill();
+  // Flush button
+  G.fillStyle = '#a8a8a8';
+  G.beginPath(); G.ellipse(x, y + tH - 9, 9, 5, 0, 0, Math.PI*2); G.fill();
+  G.fillStyle = '#c8c8c8';
+  G.beginPath(); G.ellipse(x-1, y + tH - 10, 6, 3, 0, 0, Math.PI*2); G.fill();
+
+  // Bowl
+  const bY = y + tH - 5;
+  const bH = PH * 0.58;
+  G.fillStyle = '#ececec';
+  rr(x - PW*.5, bY, PW, bH, 15); G.fill();
+  // Seat rim
+  G.fillStyle = '#d8d8d8';
+  G.beginPath(); G.ellipse(x, bY + PH*.12, PW*.44, PH*.14, 0, 0, Math.PI*2); G.fill();
+  G.beginPath(); G.ellipse(x, bY + PH*.12, PW*.34, PH*.09, 0, 0, Math.PI*2);
+  G.fillStyle = '#ececec'; G.fill();
+  // Water
+  const wY = bY + PH * 0.27;
+  G.fillStyle = '#b2e4f8';
+  G.beginPath(); G.ellipse(x, wY, PW*.3, PH*.155, 0, 0, Math.PI*2); G.fill();
+  // Water reflection
+  G.fillStyle = 'rgba(255,255,255,0.38)';
+  G.beginPath(); G.ellipse(x - PW*.1, wY - PH*.04, PW*.1, PH*.046, -0.35, 0, Math.PI*2); G.fill();
+  // Bowl shine
+  G.fillStyle = 'rgba(255,255,255,0.32)';
+  G.beginPath(); G.ellipse(x - PW*.22, bY + PH*.07, PW*.08, PH*.07, -0.5, 0, Math.PI*2); G.fill();
+  // Bowl outline
+  G.strokeStyle = 'rgba(0,0,0,0.1)'; G.lineWidth = 1;
+  rr(x - PW*.5, bY, PW, bH, 15); G.stroke();
+}
+
+function drawCloud(cx, cy, sz) {
+  G.save(); G.translate(cx, cy);
+  G.fillStyle = 'rgba(255,255,255,0.84)';
+  G.beginPath();
+  G.arc(0, 0, sz*.42, 0, Math.PI*2);
+  G.arc(sz*.44, sz*.1, sz*.32, 0, Math.PI*2);
+  G.arc(-sz*.38, sz*.14, sz*.3, 0, Math.PI*2);
+  G.arc(sz*.12, sz*.22, sz*.36, 0, Math.PI*2);
+  G.fill();
+  G.restore();
+}
+
+function pill(cx, cy, w, h, bg, text, fg, sz) {
+  rr(cx - w/2, cy - h/2, w, h, h/2);
+  G.fillStyle = bg; G.fill();
+  G.strokeStyle = 'rgba(255,255,255,0.28)'; G.lineWidth = 2;
+  rr(cx - w/2, cy - h/2, w, h, h/2); G.stroke();
+  G.fillStyle = fg; G.font = `bold ${sz||20}px system-ui`;
+  G.textAlign = 'center'; G.textBaseline = 'middle';
+  G.fillText(text, cx, cy + 1);
+}
+
+function panel(cx, cy, w, h, alpha) {
+  G.fillStyle = `rgba(8,18,40,${alpha||0.78})`;
+  rr(cx-w/2, cy-h/2, w, h, 18); G.fill();
+  G.strokeStyle = 'rgba(255,255,255,0.1)'; G.lineWidth = 1.5;
+  rr(cx-w/2, cy-h/2, w, h, 18); G.stroke();
+}
+
+/* ─── DRAW ─── */
+function draw(now) {
+  const gY = H - 72;
+
+  // Sky
+  const sky = G.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#1462a8'); sky.addColorStop(0.65, '#4aa8ea'); sky.addColorStop(1, '#a0d4f0');
+  G.fillStyle = sky; G.fillRect(0, 0, W, H);
+
+  // Clouds (gently drifting using timestamp)
+  const cd = (now * 0.012) % W;
+  drawCloud((W*.12 + cd) % (W+120) - 60, H*.09, 52);
+  drawCloud((W*.72 + cd*0.7) % (W+120) - 60, H*.05, 46);
+  drawCloud((W*.45 + cd*1.2) % (W+120) - 60, H*.16, 37);
+  drawCloud((W*.88 + cd*0.85) % (W+120) - 60, H*.11, 43);
+
+  // Ground
+  G.fillStyle = '#50a63a'; G.fillRect(0, gY, W, H - gY);
+  G.fillStyle = '#3d8c28'; G.fillRect(0, gY, W, 10);
+  G.fillStyle = '#7a5510'; G.fillRect(0, gY+10, W, 4);
+
+  // Grass texture lines
+  G.strokeStyle = 'rgba(0,0,0,0.07)'; G.lineWidth = 1;
+  for (let i = 0; i < 6; i++) {
+    G.beginPath(); G.moveTo(0, gY+14+i*9); G.lineTo(W, gY+14+i*9); G.stroke();
+  }
+
+  // Objects
+  for (const o of objs) {
+    if (o.type === 'butt' || o.type === 'gold') drawButt(o.x, o.y, o.size, o.rot, o.type==='gold', o.wob);
+    else if (o.type === 'fart') drawFart(o.x, o.y, o.size);
+    else drawPoop(o.x, o.y, o.size, o.rot);
+  }
+
+  // Particles
+  G.save();
+  for (const p of ptcls) {
+    G.globalAlpha = p.life * 0.95;
+    G.fillStyle = p.col;
+    G.beginPath(); G.arc(p.x, p.y, p.sz * p.life, 0, Math.PI*2); G.fill();
+  }
+  G.restore();
+
+  // Catch score popups
+  for (const f of catchFlashes) {
+    G.globalAlpha = f.life;
+    G.fillStyle = f.col;
+    G.font = `bold ${20 + (1-f.life)*8}px system-ui`;
+    G.textAlign = 'center'; G.textBaseline = 'middle';
+    G.fillText(f.text, f.x, f.y);
+  }
+  G.globalAlpha = 1;
+
+  // Miss flashes
+  for (const m of misses) {
+    G.globalAlpha = m.life;
+    G.fillStyle = '#ff3333';
+    G.font = `bold ${20 + (1-m.life)*10}px system-ui`;
+    G.textAlign = 'center'; G.textBaseline = 'middle';
+    G.fillText('✗', m.x, m.y);
+  }
+  G.globalAlpha = 1;
+
+  // Player toilet
+  drawToilet(playerX, gY - PH * 1.04);
+
+  // HUD during play
+  if (state === S.PLAY) {
+    G.textBaseline = 'middle'; G.textAlign = 'center';
+
+    // Score
+    panel(70, 38, 128, 58);
+    G.fillStyle = '#ffee88'; G.font = 'bold 10px system-ui'; G.letterSpacing = '0.18em';
+    G.fillText('PUNKTE', 70, 22);
+    G.letterSpacing = '';
+    G.fillStyle = '#fff'; G.font = 'bold 30px system-ui';
+    G.fillText(score, 70, 44);
+
+    // Timer
+    const tc = timer <= 10 ? '#ff6644' : (timer <= 20 ? '#ffcc44' : '#fff');
+    panel(W - 66, 38, 110, 58);
+    G.fillStyle = '#88ddff'; G.font = 'bold 10px system-ui'; G.letterSpacing = '0.18em';
+    G.fillText('ZEIT', W - 66, 22);
+    G.letterSpacing = '';
+    G.fillStyle = tc; G.font = `bold 30px system-ui`;
+    G.fillText(Math.ceil(timer) + 's', W - 66, 44);
+
+    // Combo
+    if (combo >= 3) {
+      G.save();
+      G.translate(W/2, 42);
+      const pulse = 1 + 0.07 * Math.sin(now * 0.007);
+      G.scale(pulse, pulse);
+      G.fillStyle = '#ffd700'; G.font = 'bold 19px system-ui';
+      G.textAlign = 'center'; G.textBaseline = 'middle';
+      G.fillText('🔥 ×' + combo + ' KOMBO! ×2', 0, 0);
+      G.restore();
+    }
+  }
+
+  if (state === S.MENU) drawMenu(now);
+  if (state === S.OVER) drawGameOver(now);
+}
+
+function drawMenu(now) {
+  G.fillStyle = 'rgba(5,10,26,0.62)';
+  G.fillRect(0, 0, W, H);
+
+  G.textAlign = 'center'; G.textBaseline = 'middle';
+
+  // Animated bouncing butt
+  const by = H * 0.19 + Math.sin(now * 0.002) * 8;
+  const brot = Math.sin(now * 0.0015) * 0.18;
+  drawButt(W/2, by, 78, brot, false, now * 0.002);
+
+  // Title
+  G.font = 'bold 42px system-ui';
+  G.fillStyle = '#ffd700';
+  G.fillText('ARSCH-ALARM!', W/2, H * 0.36);
+  G.font = '16px system-ui';
+  G.fillStyle = 'rgba(255,255,255,0.82)';
+  G.fillText('Fang die fallenden Ärsche!', W/2, H * 0.435);
+
+  // Legend panel
+  const legY = H * 0.585, legH = 118;
+  panel(W/2, legY, W - 36, legH);
+  const items = [
+    ['🍑', 'Arsch',         '+1 Punkt',       '#ffaa7f'],
+    ['💛', 'Goldener Arsch','×2 ab 3er Kombo','#ffd700'],
+    ['💨', 'Furz',          '−1 Punkt',        '#aaffaa'],
+    ['💩', 'Kacke',         '−2 Punkte',       '#dd9955'],
+  ];
+  G.font = '13px system-ui';
+  let ly = legY - legH/2 + 18;
+  for (const [ico, name, val, col] of items) {
+    G.textAlign = 'left'; G.textBaseline = 'middle';
+    G.fillStyle = col;
+    G.fillText(ico + ' ' + name, W * 0.1, ly);
+    G.textAlign = 'right';
+    G.fillStyle = 'rgba(255,255,255,0.8)';
+    G.fillText(val, W * 0.9, ly);
+    ly += 27;
+  }
+
+  if (hi > 0) {
+    G.textAlign = 'center'; G.textBaseline = 'middle';
+    G.fillStyle = '#ffd700'; G.font = 'bold 15px system-ui';
+    G.fillText('🏆 Rekord: ' + hi + ' Punkte', W/2, H * 0.73);
+  }
+
+  pill(W/2, H * 0.83, 224, 58, '#e85500', "LOSGEHT'S! 🍑", '#fff', 22);
+
+  G.textAlign = 'center'; G.textBaseline = 'middle';
+  G.fillStyle = 'rgba(255,255,255,0.38)'; G.font = '12px system-ui';
+  G.fillText('Maus oder Touch zum Steuern', W/2, H * 0.935);
+}
+
+function drawGameOver(now) {
+  G.fillStyle = 'rgba(5,10,26,0.72)';
+  G.fillRect(0, 0, W, H);
+  G.textAlign = 'center'; G.textBaseline = 'middle';
+
+  panel(W/2, H * 0.44, W - 36, H * 0.62);
+
+  G.font = 'bold 32px system-ui';
+  G.fillStyle = '#fff';
+  G.fillText('ZEIT ABGELAUFEN!', W/2, H * 0.26);
+
+  // Score with pulse
+  const sc = 1 + 0.03 * Math.sin(now * 0.004);
+  G.save(); G.translate(W/2, H * 0.43); G.scale(sc, sc);
+  G.font = 'bold 88px system-ui';
+  G.fillStyle = '#ffd700';
+  G.fillText(score, 0, 0);
+  G.restore();
+
+  G.font = 'bold 17px system-ui';
+  G.fillStyle = 'rgba(255,215,0,0.75)';
+  G.fillText('PUNKTE', W/2, H * 0.53);
+
+  if (newHi) {
+    G.font = 'bold 22px system-ui';
+    G.fillStyle = '#ff9500';
+    G.fillText('🏆 NEUER REKORD!', W/2, H * 0.62);
+  } else if (hi > 0) {
+    G.font = '14px system-ui';
+    G.fillStyle = 'rgba(255,255,255,0.5)';
+    G.fillText('Rekord: ' + hi + ' Punkte', W/2, H * 0.62);
+  }
+
+  pill(W/2, H * 0.735, 224, 58, '#e85500', 'NOCHMAL! 🍑', '#fff', 22);
+  pill(W/2, H * 0.855, 160, 46, 'rgba(255,255,255,0.12)', 'Menü', 'rgba(255,255,255,0.7)', 16);
+}
+
+/* ─── INPUT ─── */
+function movePlayer(clientX) {
+  if (state !== S.PLAY) return;
+  const r = C.getBoundingClientRect();
+  playerX = Math.max(PW*.5, Math.min(W - PW*.5, clientX - r.left));
+}
+
+function handleTap(clientX, clientY) {
+  const r = C.getBoundingClientRect();
+  const x = clientX - r.left, y = clientY - r.top;
+  if (state === S.MENU) {
+    if (Math.abs(x - W/2) < 112 && Math.abs(y - H*.83) < 29) init();
+  } else if (state === S.OVER) {
+    if (Math.abs(x - W/2) < 112 && Math.abs(y - H*.735) < 29) init();
+    else if (Math.abs(x - W/2) < 80 && Math.abs(y - H*.855) < 23) { state = S.MENU; }
+  }
+}
+
+C.addEventListener('mousemove', e => movePlayer(e.clientX));
+C.addEventListener('click', e => handleTap(e.clientX, e.clientY));
+C.addEventListener('touchstart', e => { e.preventDefault(); handleTap(e.touches[0].clientX, e.touches[0].clientY); }, { passive: false });
+C.addEventListener('touchmove', e => { e.preventDefault(); movePlayer(e.touches[0].clientX); }, { passive: false });
+
+/* ─── LOOP ─── */
+function loop(ts) {
+  const dt = Math.min((ts - lastTs) / 1000, 0.05);
+  lastTs = ts;
+  update(dt);
+  draw(ts);
+  requestAnimationFrame(loop);
+}
+
+resize();
+lastTs = performance.now();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
